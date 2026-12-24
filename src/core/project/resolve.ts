@@ -202,6 +202,7 @@ export function resolveProjectFrom(source: ProjectSourceKind, agent: AgentId, sr
     },
     worktree,
     get containmentRoot(): string {
+      if (agent === "codex") return worktree;
       root ??= plain ?? containmentRootOf(worktree, commonDir);
       return root;
     },

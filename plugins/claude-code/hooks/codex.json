@@ -9,7 +9,7 @@
             "type": "command"
           }
         ],
-        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*)$"
+        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*|Shell|shell|PowerShell|exec_command|shell_command|local_shell|Read|WebFetch|ctx_.*|mcp__context-mode__ctx_.*|mcp__plugin_context-mode_context-mode__ctx_.*)$"
       }
     ],
     "PreToolUse": [
@@ -21,7 +21,7 @@
             "type": "command"
           }
         ],
-        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*)$"
+        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*|Shell|shell|PowerShell|exec_command|shell_command|local_shell|Read|WebFetch|ctx_.*|mcp__context-mode__ctx_.*|mcp__plugin_context-mode_context-mode__ctx_.*)$"
       }
     ],
     "SessionStart": [

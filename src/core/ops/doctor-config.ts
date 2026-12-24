@@ -23,6 +23,8 @@ import { detectV1, opencodeBareLoadsV1, type V1Scope } from "./detect-v1.ts";
 import { hostConfigValueAt, isNodeCommand, mergeOwnEntries, opencodeConfigFile, opencodePluginFile, parseHostConfig, readHostConfig } from "./host-config.ts";
 import { loadedPluginRoot, marketplaceChoice } from "./plugin-root.ts";
 import { ownBundleDir } from "./bundle-dir.ts";
+import { cachedCodexIdentity } from "./codex-identity.ts";
+import { CODEX_HOOK_ALIASES } from "../contracts/codex-hook-aliases.ts";
 import { piInstalledIn } from "../../setup/pi-gate.ts";
 import { compareVersions } from "./doctor-env.ts";
 import { OMP_DISABLED_SERVERS_KEY, ompImportFiles, ompImportsUs } from "./omp-import.ts";
@@ -56,6 +58,7 @@ export function composeMatcher(row: AdapterRow, event?: string): string {
   for (const ch of row.toolNamePrefix) prefix += REGEX_SPECIAL_CHARS.includes(ch) ? REGEX_ESCAPE + ch : ch;
   const names = Object.values(row.nativeTools).flat();
   const alts = [...names, prefix + OWN_TOOL_PREFIX + MATCHER_ANY];
+  if (row.id === "codex") alts.push(...CODEX_HOOK_ALIASES);
   if (event === POST_TOOL_USE && hasReplace(row)) alts.push(MCP_ANY_MATCH); // D-M2-MCP-1
   return MATCHER_OPEN + alts.join(MATCHER_ALT) + MATCHER_CLOSE;
 }
@@ -151,28 +154,27 @@ const CODEX_PLUGIN_HOOKS_FILE = "hooks.json";
 const MCP_SERVERS_FIELD = "mcpServers";
 const COPILOT_MCP_CONFIG_FILE = "mcp-config.json"; // Copilot CLI's user MCP file under its config dir (`copilot mcp add`)
 
-/** The .codex-plugin dir of the newest cached version of our plugin, when config.toml switches the plugin on. */
-function codexNativeDir(env: NodeJS.ProcessEnv, home: string): string | null {
+/** Prefer the running version. A standalone CLI can inspect the official plugin. */
+export function codexNativeDir(env: NodeJS.ProcessEnv, home: string, bundle = ownBundleDir()): string | null {
   const codexDir = codexDirOf(env, home);
+  const running = cachedCodexIdentity(codexDir, bundle);
   let enabled: unknown;
   try {
-    enabled = hostConfigValueAt(readParsed("codex", join(codexDir, CONFIG_TOML_FILE)).value, ["plugins", CODEX_PLUGIN_KEY, "enabled"]);
+    enabled = hostConfigValueAt(readParsed("codex", join(codexDir, CONFIG_TOML_FILE)).value, ["plugins", running?.id ?? CODEX_PLUGIN_KEY, "enabled"]);
   } catch {
     return null;
   }
   if (enabled !== true) return null;
+  if (running) return join(running.root, CODEX_PLUGIN_SUBDIR);
   const cache = join(codexDir, "plugins", PLUGIN_CACHE_DIR_NAME);
   if (!existsSync(cache)) return null;
-  const found: string[] = [];
-  for (const market of readdirSync(cache)) {
-    const plugin = join(cache, market, SERVER_KEY);
-    if (!existsSync(plugin)) continue;
-    for (const version of readdirSync(plugin).sort()) {
-      const dir = join(plugin, version, CODEX_PLUGIN_SUBDIR);
-      if (existsSync(join(dir, CODEX_PLUGIN_MCP_FILE))) found.push(dir);
-    }
+  const plugin = join(cache, SERVER_KEY, SERVER_KEY);
+  if (!existsSync(plugin)) return null;
+  for (const version of readdirSync(plugin).sort().reverse()) {
+    const dir = join(plugin, version, CODEX_PLUGIN_SUBDIR);
+    if (existsSync(join(dir, CODEX_PLUGIN_MCP_FILE))) return dir;
   }
-  return found.length === 0 ? null : found[found.length - 1];
+  return null;
 }
 
 /** The plugin's MCP entry: node, the bundle, --agent codex. cwd "." is the plugin dir; the server finds the workspace in _meta.

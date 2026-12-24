@@ -1,7 +1,7 @@
 import{createRequire as __cmRequire}from"node:module";if(typeof process.getBuiltinModule!=="function")process.getBuiltinModule=(id)=>__cmRequire(import.meta.url)(id);
 
 // src/entries/run.ts
-import { basename as basename3 } from "node:path";
+import { basename as basename4 } from "node:path";
 
 // src/core/contracts/constants.ts
 import { constants as BUFFER_LIMITS } from "node:buffer";
@@ -698,7 +698,7 @@ var ISSUE_FORM_URL = `https://github.com/${ISSUE_REPO_SLUG}/issues/new?template=
 // src/core/tools/run-wrapper.ts
 import { randomUUID } from "node:crypto";
 import { constants as osConstants } from "node:os";
-import { dirname as dirname4, join as join7 } from "node:path";
+import { dirname as dirname6, join as join9 } from "node:path";
 
 // src/adapters/claude-code.ts
 var TOOL_NAME_PREFIX = "mcp__plugin_context-mode_context-mode__";
@@ -923,10 +923,29 @@ function decode2(raw) {
     const p = raw;
     return { event: STOP_EVENT, agent: "codex", sessionId: String(p.session_id ?? ""), cwd: String(p.cwd ?? "") };
   }
-  return decodeClaudeShape(raw, "codex", TOOL_NAME_PREFIX2, CODEX_SOURCES);
+  const ev = decodeClaudeShape(raw, "codex", TOOL_NAME_PREFIX2, CODEX_SOURCES);
+  const tool = ev.tool;
+  if (tool) {
+    if (["Bash", "Shell", "shell", "PowerShell", "exec_command", "shell_command", "local_shell"].includes(tool.name)) {
+      tool.canonicalName = "Bash";
+      const cmd = (tool.name === "exec_command" ? tool.input.cmd ?? tool.input.command : tool.input.command ?? tool.input.cmd) ?? tool.input.CommandLine;
+      tool.input = { ...tool.input, command: Array.isArray(cmd) ? cmd.join(" ") : cmd };
+    }
+    if (tool.name === "Read" && !tool.input.file_path) {
+      tool.input = { ...tool.input, file_path: tool.input.AbsolutePath ?? tool.input.FilePath ?? tool.input.path };
+    }
+    for (const prefix of ["mcp__context-mode__", "mcp__plugin_context-mode_context-mode__", TOOL_NAME_PREFIX2]) {
+      if (tool.name.startsWith(prefix)) tool.canonicalName = tool.name.slice(prefix.length);
+    }
+  }
+  return ev;
 }
 function encode2(ev, d, _extra) {
   if (ev.event === STOP_EVENT) return EMPTY;
+  if (d.kind === "ask") return encodeClaudeShape(ev, {
+    kind: "deny",
+    reason: d.reason + ". Approval is required. This Codex hook cannot request approval. No command ran."
+  }, false);
   return encodeClaudeShape(ev, d, false);
 }
 
@@ -5744,7 +5763,14 @@ function unwrap(commands) {
 }
 
 // src/core/policy/user-deny.ts
-import { isAbsolute as isAbsolute2, join as join3, relative, sep } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4, relative, sep } from "node:path";
+
+// src/core/ops/bundle-dir.ts
+import { existsSync as existsSync3 } from "node:fs";
+import { dirname as dirname2, join as join3 } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// src/core/policy/user-deny.ts
 var { readFileSync: readFileSync3 } = process.getBuiltinModule("node:fs");
 var BASH_TOOL = "Bash";
 var READ_TOOL = "Read";
@@ -6005,10 +6031,10 @@ function READ_DENY_PATH_RANGE_MESSAGE(path4, size) {
 }
 
 // src/core/policy/own-file.ts
-import { extname, join as join5, resolve as resolve4, sep as sep3 } from "node:path";
+import { extname, join as join6, resolve as resolve4, sep as sep3 } from "node:path";
 
 // src/core/project/contain.ts
-import { dirname as dirname2, isAbsolute as isAbsolute3, join as join4, parse, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
+import { dirname as dirname3, isAbsolute as isAbsolute3, join as join5, parse, relative as relative2, resolve as resolve3, sep as sep2 } from "node:path";
 var { lstatSync, realpathSync: realpathSync2 } = process.getBuiltinModule("node:fs");
 function real(p) {
   try {
@@ -6068,7 +6094,7 @@ function commonRoot(paths) {
   if (reals.length === 0) throw new RangeError("commonRoot needs at least one existing path");
   return sharedRoot(reals);
 }
-function sharedRoot(reals, p = { sep: sep2, dirname: dirname2, parse }) {
+function sharedRoot(reals, p = { sep: sep2, dirname: dirname3, parse }) {
   const parts2 = (s) => s.split(p.sep).filter((c) => c !== "");
   const volume = (s) => p.parse(s).root.toLowerCase();
   const first = reals[0];
@@ -6091,8 +6117,8 @@ var SKILLS_DIR_NAME = "skills";
 function ownDirsOf(agent, env) {
   const home = homeDirOf(env);
   if (home === null) return [];
-  const shared = join5(home, ...SHARED_SKILLS_DIR);
-  const own2 = agent === "claude-code" ? [claudeDirOf(env, home)] : agent === "codex" ? [codexDirOf(env, home)] : agent === "gemini" ? [geminiDirOf(env, home)] : agent === "copilot-cli" ? [copilotDirOf(env, home)] : agent === "kiro" ? [kiroDirOf(env, home)] : agent === "opencode" ? [opencodeDirOf(env, home)] : agent === "pi" ? [piAgentDirOf(env, home)] : agent === "vscode" ? [join5(home, ...AGENT_HOME_DIR.vscode), vscodeUserDirOf(env, home)] : [join5(home, ...AGENT_HOME_DIR[agent])];
+  const shared = join6(home, ...SHARED_SKILLS_DIR);
+  const own2 = agent === "claude-code" ? [claudeDirOf(env, home)] : agent === "codex" ? [codexDirOf(env, home)] : agent === "gemini" ? [geminiDirOf(env, home)] : agent === "copilot-cli" ? [copilotDirOf(env, home)] : agent === "kiro" ? [kiroDirOf(env, home)] : agent === "opencode" ? [opencodeDirOf(env, home)] : agent === "pi" ? [piAgentDirOf(env, home)] : agent === "vscode" ? [join6(home, ...AGENT_HOME_DIR.vscode), vscodeUserDirOf(env, home)] : [join6(home, ...AGENT_HOME_DIR[agent])];
   return [...own2, shared];
 }
 function isOwnFile(agent, cwd, p, env = process.env) {
@@ -6110,7 +6136,7 @@ function inLinkedSkill(dirs, abs) {
     const rc = parts(root);
     return qc.length >= rc.length && rc.every((c, i) => c === qc[i]);
   };
-  const skillDirs = dirs.map((d, i) => i === dirs.length - 1 ? d : join5(d, SKILLS_DIR_NAME));
+  const skillDirs = dirs.map((d, i) => i === dirs.length - 1 ? d : join6(d, SKILLS_DIR_NAME));
   for (const dir of skillDirs) {
     let entries;
     try {
@@ -6119,7 +6145,7 @@ function inLinkedSkill(dirs, abs) {
       continue;
     }
     if (holds(realOf(dir))) return true;
-    for (const e of entries) if (e.isSymbolicLink() && holds(realOf(join5(dir, e.name)))) return true;
+    for (const e of entries) if (e.isSymbolicLink() && holds(realOf(join6(dir, e.name)))) return true;
   }
   return false;
 }
@@ -6162,7 +6188,7 @@ function isMediaRead(agent, abs) {
 }
 
 // src/core/policy/decide.ts
-var { statSync: statSync2 } = process.getBuiltinModule("node:fs");
+var { statSync: statSync2, realpathSync: realpathSync4 } = process.getBuiltinModule("node:fs");
 var BASH = "Bash";
 var READ = "Read";
 var WEBFETCH = "WebFetch";
@@ -6206,14 +6232,15 @@ function decide(ev, row, userDeny, root = ev.cwd, userAsk = []) {
   const input = tool.input;
   let rules;
   if (userDeny === null) {
-    if (process.env[REQUIRE_SECURITY_ENV] === FLAG_ON) return deny(prefixToolNames(POLICY_UNREADABLE_LINE, row.toolNamePrefix));
+    if (ev.agent === "codex" || process.env[REQUIRE_SECURITY_ENV] === FLAG_ON) return deny(prefixToolNames(POLICY_UNREADABLE_LINE, row.toolNamePrefix));
     process.stderr.write(POLICY_UNREADABLE_WARNING + "\n");
     rules = [];
   } else rules = userDeny;
-  const hit = userDenyHit(canonical, input, ev.cwd, rules);
+  const check = (list2) => ev.agent === "codex" ? codexHit(canonical, input, ev.cwd, list2) : userDenyHit(canonical, input, ev.cwd, list2);
+  const hit = check(rules);
   if (hit !== null) return deny(USER_DENY_REASON_PREFIX + hit);
-  if (canonical === CTX_EXECUTE || canonical === CTX_BATCH || canonical === CTX_INDEX) {
-    const askHit = userDenyHit(canonical, input, ev.cwd, userAsk);
+  if (ev.agent === "codex" || canonical === CTX_EXECUTE || canonical === CTX_BATCH || canonical === CTX_INDEX) {
+    const askHit = check(userAsk);
     if (askHit !== null) return { kind: "ask", reason: USER_ASK_REASON_PREFIX + askHit };
   }
   if (canonical === WEBFETCH) return webFetch(input, row);
@@ -6238,6 +6265,55 @@ function readPaths(input) {
   const one = readPath(input);
   const many = Array.isArray(input[READ_PATH_LIST_KEY]) ? input[READ_PATH_LIST_KEY].filter((p) => typeof p === "string" && p !== "") : [];
   return one === void 0 ? many : [one, ...many];
+}
+function codexHit(name, input, cwd, rules) {
+  if (!rules.length) return null;
+  const windows = process.platform === "win32";
+  const fold = (s) => windows ? s.toLowerCase() : s;
+  const patterns = rules.map((rule) => {
+    const i = rule.indexOf("(") + 1;
+    const body = fold(rule.slice(i));
+    return rule.slice(0, i) + (rule.startsWith("Read(") ? body.replaceAll("\\", "/") : body);
+  });
+  const original = (hit) => hit === null ? null : rules[patterns.indexOf(hit)] ?? hit;
+  const paths = name === READ ? readPaths(input) : name === CTX_EXECUTE ? [str(input.file)] : name === CTX_INDEX ? [str(input.path)] : [];
+  for (const path4 of paths) {
+    if (!path4) continue;
+    const abs = resolve5(cwd, path4);
+    const candidates2 = [abs];
+    try {
+      candidates2.push(realpathSync4.native(abs));
+    } catch {
+    }
+    for (const p of candidates2) {
+      const hit = matchesAnyDenyPattern(fold(p), patterns, { tool: READ, projectDir: fold(cwd) });
+      if (hit !== null) return original(hit);
+    }
+  }
+  const command = str(input.command);
+  const wrappedHit = (text) => {
+    const parsed = parseShell(text);
+    if (!parsed.ok) return null;
+    for (const c of [...parsed.commands, ...unwrap(parsed.commands)]) {
+      if (!/^(?:.*[\\/])?rtk(?:\.exe)?$/i.test(c.argv0)) continue;
+      const args = [...c.args];
+      while (args.length && /^(-|proxy$|bypass$|rtk(?:\.exe)?$)/i.test(args[0])) args.shift();
+      if (args.length) {
+        const hit = matchesAnyDenyPattern(args.join(" "), patterns);
+        if (hit !== null) return hit;
+      }
+    }
+    return null;
+  };
+  if (name === BASH) return original(shellHit(fold(command ?? ""), patterns) ?? wrappedHit(fold(command ?? "")));
+  const code = str(input.code);
+  const commands = Array.isArray(input.commands) ? input.commands.map((c) => typeof c === "string" ? fold(c) : c) : [];
+  for (const text of name === CTX_BATCH ? commands : name === CTX_EXECUTE && isShellLanguage(input.language) ? [code && fold(code)] : []) {
+    if (typeof text !== "string") continue;
+    const hit = wrappedHit(text);
+    if (hit !== null) return original(hit);
+  }
+  return original(userDenyHit(name, { ...input, code: code && fold(code), commands }, cwd, patterns));
 }
 function userDenyHit(canonical, input, cwd, rules) {
   if (rules.length === 0) return null;
@@ -6349,17 +6425,47 @@ function bash(ev, row, input, rules, root) {
   const parsed = parseShell(cmd);
   if (!parsed.ok) return couldMatch(cmd, rules) ? deny(prefixToolNames(PARSE_ERROR_DENY_LINE, row.toolNamePrefix)) : psShellDump(ev, cmd, row, root) ?? ALLOW;
   const cmds = unwrap(parsed.commands);
+  if (ev.agent === "codex" && parsed.commands.length === 1 && cmds.length === 1 && cmds[0].wrappedBy?.includes("rtk") && parsed.commands[0].argv0.toLowerCase() === "rtk") return ALLOW;
   for (const c of cmds) {
     const h = segmentHit(c, rules);
     if (h !== null) return deny(USER_DENY_REASON_PREFIX + h);
   }
   if (!hasReplace(row) || isSubagentCall(ev)) {
     for (const c of cmds) {
-      const kind = denyKind(c);
-      if (kind !== null) return deny(denyMessage(kind, cmd, row, str(input.description)));
+      const kind = ev.agent === "codex" ? codexOutputKind(c) : denyKind(c);
+      if (kind === "json") return deny("Large JSON output: use " + row.toolNamePrefix + "ctx_execute with intent, or print only a bounded summary. No command ran.");
+      if (kind !== null) {
+        const message = denyMessage(kind, cmd, row, str(input.description));
+        if (ev.agent === "codex" && process.platform === "win32" && ["invoke-restmethod", "invoke-webrequest", "irm", "iwr"].includes(c.argv0.toLowerCase())) {
+          return deny(message.replace('"language":"shell"', '"language":"powershell"'));
+        }
+        return deny(message);
+      }
     }
   }
   return shellDump(ev, cmds, row, root) ?? psShellDump(ev, cmd, row, root) ?? ALLOW;
+}
+function codexOutputKind(c) {
+  let name = c.argv0.toLowerCase();
+  if (name.endsWith(".exe") || name.endsWith(".cmd") || name.endsWith(".bat")) name = name.slice(0, -4);
+  if (name === "rtk" || c.endsInBoundedSink) return null;
+  if (has(CURL_COMMANDS, name)) {
+    if (c.args.includes("--version") || c.args.includes("--help")) return null;
+    return denyKind({ ...c, argv0: name, redirectsToFile: c.redirectsToFile || writesFile(name, c.args) });
+  }
+  if (c.redirectsToFile) return null;
+  if (["invoke-restmethod", "invoke-webrequest", "irm", "iwr"].includes(name)) {
+    return c.args.some((a) => a.toLowerCase() === "-outfile") ? null : "http";
+  }
+  if (has(BUILD_COMMANDS, name)) {
+    if (c.args.some((a) => ["-v", "--version", "--help", "-h"].includes(a))) return null;
+    return "build";
+  }
+  if (!(name.startsWith("python") || ["py", "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "pwsh", "powershell"].includes(name))) return null;
+  const code = c.args.join(" ").toLowerCase().replaceAll(" ", "").replaceAll("	", "");
+  if (inlineHttp(c.raw)) return "http";
+  if (code.includes("print(json.dumps(json.load(") || code.includes("console.log(json.stringify(json.parse(") || (code.includes("print(json.dumps(") || code.includes("console.log(json.stringify(")) && (["readfile", "json.load(", "read_text(", ".read()"].some((s) => code.includes(s)) || /\brange\(\d{4,}\)/.test(code))) return "json";
+  return null;
 }
 function denyKind(c) {
   const name = c.argv0.toLowerCase();
@@ -6518,7 +6624,7 @@ function dumpTarget(name, args) {
 }
 
 // src/core/project/resolve.ts
-import { basename as basename2, dirname as dirname3, isAbsolute as isAbsolute4, join as join6, resolve as resolve6 } from "node:path";
+import { basename as basename2, dirname as dirname4, isAbsolute as isAbsolute4, join as join7, resolve as resolve6 } from "node:path";
 
 // src/core/project/sha256.ts
 var K = new Uint32Array([
@@ -6633,7 +6739,7 @@ function sha256Hex(text) {
 }
 
 // src/core/project/resolve.ts
-var { existsSync: existsSync3, readFileSync: readFileSync4, realpathSync: realpathSync4, statSync: statSync3 } = process.getBuiltinModule("node:fs");
+var { existsSync: existsSync4, readFileSync: readFileSync4, realpathSync: realpathSync5, statSync: statSync3 } = process.getBuiltinModule("node:fs");
 function sourceOf(agent) {
   switch (agent) {
     case "claude-code":
@@ -6676,12 +6782,12 @@ function gitDirs(dir) {
   let cur = nearestRealDir(dir);
   const start = cur;
   for (; ; ) {
-    const gitDir = gitDirAt(join6(cur, GIT_DIR_NAME));
+    const gitDir = gitDirAt(join7(cur, GIT_DIR_NAME));
     if (gitDir !== null) {
-      const common = firstLine(join6(gitDir, GIT_COMMONDIR_FILE));
-      return { commonDir: realpathSync4.native(common === null ? gitDir : resolve6(gitDir, common)), worktree: cur, start };
+      const common = firstLine(join7(gitDir, GIT_COMMONDIR_FILE));
+      return { commonDir: realpathSync5.native(common === null ? gitDir : resolve6(gitDir, common)), worktree: cur, start };
     }
-    const up = dirname3(cur);
+    const up = dirname4(cur);
     if (up === cur) return { commonDir: null, start };
     cur = up;
   }
@@ -6690,9 +6796,9 @@ function nearestRealDir(dir) {
   const walk2 = isAbsolute4(dir);
   for (let d = walk2 ? resolve6(dir) : dir; ; ) {
     try {
-      return realpathSync4.native(d);
+      return realpathSync5.native(d);
     } catch {
-      const up = dirname3(d);
+      const up = dirname4(d);
       if (!walk2 || up === d) throw new CtxError("NO_GIT_DIR", { path: dir });
       d = up;
     }
@@ -6706,12 +6812,12 @@ function gitDirAt(dotGit) {
     } else {
       const line = firstLine(dotGit);
       if (line === null || !line.startsWith(GITDIR_FILE_PREFIX)) return null;
-      gitDir = resolve6(dirname3(dotGit), line.slice(GITDIR_FILE_PREFIX.length));
+      gitDir = resolve6(dirname4(dotGit), line.slice(GITDIR_FILE_PREFIX.length));
     }
   } catch {
     return null;
   }
-  return existsSync3(join6(gitDir, GIT_HEAD_FILE)) ? gitDir : null;
+  return existsSync4(join7(gitDir, GIT_HEAD_FILE)) ? gitDir : null;
 }
 function firstLine(file) {
   let text;
@@ -6731,9 +6837,9 @@ function git(dir, args) {
   return r.stdout.split("\n").filter((l) => l !== "");
 }
 function containmentRootOf(dir, commonDir) {
-  const repoDir = basename2(commonDir) === GIT_DIR_NAME ? dirname3(commonDir) : commonDir;
+  const repoDir = basename2(commonDir) === GIT_DIR_NAME ? dirname4(commonDir) : commonDir;
   const worktrees = git(dir, ["worktree", "list", "--porcelain"]).filter((l) => l.startsWith(GIT_WORKTREE_LINE_PREFIX)).map((l) => l.slice(GIT_WORKTREE_LINE_PREFIX.length));
-  return commonRoot([dir, dirname3(repoDir), ...worktrees]);
+  return commonRoot([dir, dirname4(repoDir), ...worktrees]);
 }
 function resolveProject(agent, src) {
   return resolveProjectFrom(sourceOf(agent), agent, src);
@@ -6754,14 +6860,15 @@ function resolveProjectFrom(source, agent, src) {
       return key;
     },
     get projectDir() {
-      pdir ??= join6(resolveConfigDir(process.env), PROJECTS_DIR_NAME, this.projectKey);
+      pdir ??= join7(resolveConfigDir(process.env), PROJECTS_DIR_NAME, this.projectKey);
       return pdir;
     },
     get dbPath() {
-      return join6(this.projectDir, DB_FILE_NAME);
+      return join7(this.projectDir, DB_FILE_NAME);
     },
     worktree,
     get containmentRoot() {
+      if (agent === "codex") return worktree;
       root ??= plain ?? containmentRootOf(worktree, commonDir);
       return root;
     },
@@ -6942,7 +7049,7 @@ function noRuntimeError(lang) {
 }
 
 // src/core/sandbox/spawn.ts
-import { spawn as spawn2 } from "node:child_process";
+import { spawn as spawn3 } from "node:child_process";
 import path3 from "node:path";
 
 // src/core/sandbox/kill.ts
@@ -6968,6 +7075,116 @@ function killTree(pid) {
   }
 }
 
+// hooks/windows-owned-process.mjs
+import { spawn as spawn2 } from "node:child_process";
+import { existsSync as existsSync5, readFileSync as readFileSync5, statSync as statSync5 } from "node:fs";
+import { dirname as dirname5, resolve as resolve7, join as join8, isAbsolute as isAbsolute5, basename as basename3 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { createHash } from "node:crypto";
+var owned = /* @__PURE__ */ new WeakSet();
+var stopping = /* @__PURE__ */ new WeakMap();
+var SOURCE_FILES = ["windows-process-job.cs", "windows-job-entry.cs"];
+function helperPath() {
+  const here = dirname5(fileURLToPath2(import.meta.url));
+  for (const parent of [here, resolve7(here, ".."), resolve7(here, "../..")]) {
+    const file = join8(parent, "hooks", "windows-job-runtime.json");
+    if (existsSync5(file)) return file;
+  }
+  throw new Error("Windows process Job release asset missing; reinstall a complete release");
+}
+function verifiedWindowsJobHelper(hooks = dirname5(helperPath())) {
+  try {
+    const manifest = join8(hooks, "windows-job-runtime.json");
+    if (statSync5(manifest).size > 4096) throw Error("manifest size");
+    const metadata = JSON.parse(readFileSync5(manifest, "utf8"));
+    const digest = (bytes3) => createHash("sha256").update(bytes3).digest("hex");
+    if (metadata.protocol !== "CMJ1") throw Error("protocol");
+    for (const name of SOURCE_FILES) {
+      if (statSync5(join8(hooks, name)).size > 1048576) throw Error("source size");
+      const text = readFileSync5(join8(hooks, name), "utf8").replaceAll("\r\n", "\n");
+      if (digest(Buffer.from(text)) !== metadata.sources?.[name]) throw Error("source mismatch");
+    }
+    const exe = join8(hooks, "windows-job-runtime.exe");
+    const size = statSync5(exe).size;
+    if (size !== metadata.bytes || size < 1 || size > 10485760 || digest(readFileSync5(exe)) !== metadata.sha256) throw Error("asset mismatch");
+    return exe;
+  } catch {
+    throw new Error("Windows process Job release asset invalid; reinstall a complete release");
+  }
+}
+function binaryRequest(request) {
+  const header = Buffer.alloc(4);
+  header.writeInt32LE(826953027);
+  const fields = [request.exe, request.commandLine, request.cwd, request.environmentBlock, request.jobName].flatMap((value) => {
+    const bytes3 = Buffer.from(value, "utf8");
+    if (bytes3.length > 4194304) throw new Error("Windows Job request field too large");
+    const size = Buffer.alloc(4);
+    size.writeInt32LE(bytes3.length);
+    return [size, bytes3];
+  });
+  return Buffer.concat([header, ...fields, Buffer.from([request.terminateDescendantsOnRootExit ? 1 : 0])]);
+}
+function quoteWindowsArgument(value) {
+  if (value !== "" && !/[\s"]/u.test(value)) return value;
+  return '"' + value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/g, "$1$1") + '"';
+}
+function executable(command, cwd, env) {
+  if (isAbsolute5(command) || /[\\/]/.test(command)) return resolve7(cwd, command);
+  const path4 = env.PATH ?? Object.entries(env).find(([key]) => key.toLowerCase() === "path")?.[1] ?? "";
+  for (const folder of [cwd, ...path4.split(";")]) {
+    for (const suffix of /\.exe$/i.test(command) ? [""] : [".exe", ""]) {
+      const file = resolve7(folder, command + suffix);
+      if (existsSync5(file)) return file;
+    }
+  }
+  return resolve7(cwd, command + (/\.exe$/i.test(command) ? "" : ".exe"));
+}
+function spawnWindowsOwned(command, args, options) {
+  const { cwd, env, shell = false, jobName = "", terminateDescendantsOnRootExit = false } = options;
+  const exe = executable(shell ? join8(process.env.SystemRoot ?? "C:\\Windows", "System32", "cmd.exe") : command, cwd, env);
+  let commandLine;
+  if (shell) {
+    const script = [command, ...args].map((value) => '"' + value.replace(/"/g, '""') + '"').join(" ");
+    commandLine = quoteWindowsArgument(exe) + ' /d /s /c "' + script + '"';
+  } else if (/^cmd(\.exe)?$/i.test(basename3(exe)) && args.some((value) => value.toLowerCase() === "/c")) {
+    const index = args.findIndex((value) => value.toLowerCase() === "/c");
+    const tail = args.slice(index + 1);
+    commandLine = [quoteWindowsArgument(exe), ...args.slice(0, index + 1)].join(" ") + ' "' + tail.map((value) => '"' + value + '"').join(" ") + '"';
+  } else commandLine = [exe, ...args].map(quoteWindowsArgument).join(" ");
+  const entries = /* @__PURE__ */ new Map();
+  const pathEntry = Object.entries(env).find(([key]) => key === "PATH") ?? Object.entries(env).find(([key]) => key.toLowerCase() === "path");
+  for (const [key, value] of Object.entries(env)) if (value !== void 0) {
+    if (/[=\0]/.test(key) || String(value).includes("\0")) throw new Error("Invalid Windows environment entry");
+    if (key.toLowerCase() === "path") continue;
+    entries.set(key.toLowerCase(), [key, String(value)]);
+  }
+  if (pathEntry) entries.set("path", ["PATH", String(pathEntry[1])]);
+  const environmentBlock = [...entries.values()].sort(([a], [b]) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0).map(([key, value]) => key + "=" + value).join("\0") + "\0\0";
+  const helper = verifiedWindowsJobHelper();
+  const request = { exe, commandLine, cwd, environmentBlock, jobName, terminateDescendantsOnRootExit };
+  const input = binaryRequest(request);
+  const proc = spawn2(helper, [], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  owned.add(proc);
+  proc.stdin.on("error", () => {
+  });
+  proc.stdin.write(input);
+  return proc;
+}
+function stopWindowsOwned(proc) {
+  if (!owned.has(proc)) throw new Error("Refusing to stop an unowned Windows process");
+  if (stopping.has(proc) || proc.exitCode !== null || proc.signalCode !== null) return;
+  proc.stdin.end();
+  const timer = setTimeout(() => {
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+  }, 1200);
+  timer.unref();
+  stopping.set(proc, timer);
+  proc.once("close", () => {
+    clearTimeout(timer);
+    stopping.delete(proc);
+  });
+}
+
 // src/core/sandbox/spawn.ts
 var NOT_STARTED = Object.freeze({ stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: null, killed: null });
 function startArgv(argv) {
@@ -6976,13 +7193,19 @@ function startArgv(argv) {
   return sh === null ? null : [sh, ...argv];
 }
 function runProcess(argv, o) {
-  return new Promise((resolve7) => {
+  return new Promise((resolve8) => {
     const isWin2 = process.platform === "win32";
+    const owned2 = isWin2 && o.codexJob === true;
+    if (owned2 && o.stdin !== void 0) return resolve8(NOT_STARTED);
     const start = startArgv(argv);
-    if (start === null) return resolve7(NOT_STARTED);
+    if (start === null) return resolve8(NOT_STARTED);
     let child;
     try {
-      child = spawn2(start[0], start.slice(1), {
+      child = owned2 ? spawnWindowsOwned(start[0], start.slice(1), {
+        cwd: o.cwd,
+        env: o.env,
+        terminateDescendantsOnRootExit: true
+      }) : spawn3(start[0], start.slice(1), {
         cwd: o.cwd,
         env: o.env,
         // D-1577-STDIN-NULL-1 (#1577): with no input the child's stdin is the null device, as in a terminal with
@@ -6996,7 +7219,7 @@ function runProcess(argv, o) {
         windowsHide: true
       });
     } catch {
-      return resolve7(NOT_STARTED);
+      return resolve8(NOT_STARTED);
     }
     const stdoutChunks = [];
     const stderrChunks = [];
@@ -7010,7 +7233,8 @@ function runProcess(argv, o) {
     let drainTimer;
     let stopTimer;
     const kill = () => {
-      if (child.pid !== void 0) killTree(child.pid);
+      if (owned2) stopWindowsOwned(child);
+      else if (child.pid !== void 0) killTree(child.pid);
       if (stopTimer === void 0) stopTimer = setTimeout(() => finishHeld(true), KILL_GRACE_MS);
     };
     const onAbort = () => {
@@ -7033,7 +7257,7 @@ function runProcess(argv, o) {
       clearTimeout(stopTimer);
       o.signal.removeEventListener("abort", onAbort);
       const over = killedBy === "output";
-      resolve7({
+      resolve8({
         stdout: over ? Buffer.alloc(0) : Buffer.concat(stdoutChunks),
         stderr: over ? Buffer.alloc(0) : Buffer.concat(stderrChunks),
         exitCode,
@@ -7050,7 +7274,8 @@ function runProcess(argv, o) {
         held = exited && killedBy === null && !(child.stdout.readableEnded && child.stderr.readableEnded);
         child.stdout.destroy();
         child.stderr.destroy();
-        if (child.pid !== void 0) killTree(child.pid);
+        if (owned2) stopWindowsOwned(child);
+        else if (child.pid !== void 0) killTree(child.pid);
         settle(child.exitCode, child.signalCode);
       });
     };
@@ -7087,7 +7312,7 @@ function runProcess(argv, o) {
       drainTimer = setTimeout(() => finishHeld(true), PIPE_DRAIN_MAX_MS);
     });
     child.on("error", () => settle(null));
-    if (child.stdin !== null) {
+    if (!owned2 && child.stdin !== null) {
       child.stdin.on("error", () => {
       });
       if (o.stdin !== void 0) child.stdin.write(o.stdin);
@@ -7379,7 +7604,7 @@ function tokenAcross(src, at2, lo, hi) {
   while (b < hi && b - at2 < TOKEN_SIDE_MAX && wordChar(src.charCodeAt(b))) b += 1;
   return src.slice(a, b);
 }
-function merge(src, blocks, join8, cap, lineCut) {
+function merge(src, blocks, join10, cap, lineCut) {
   const out = [];
   const scratch = new Uint8Array(cap);
   let wide;
@@ -7389,7 +7614,7 @@ function merge(src, blocks, join8, cap, lineCut) {
     out.push(title === void 0 ? { ord: out.length, text: src.slice(start, end), bytes: bytes3 } : { ord: out.length, text: src.slice(start, end), bytes: bytes3, title });
   };
   for (const b of blocks) {
-    if (cur !== void 0 && !join8) {
+    if (cur !== void 0 && !join10) {
       emit(cur.start, cur.end, curBytes);
       cur = void 0;
     }
@@ -7497,7 +7722,7 @@ function sourceLabel(command) {
   return Array.from(RUN_LABEL_PREFIX + first).slice(0, SOURCE_LABEL_MAX_CHARS).join("");
 }
 function moreLine2(bundleDir, sourceId, terms) {
-  return RUN_MORE_PREFIX + shellWord(join7(bundleDir, SEARCH_WRAPPER_FILE)) + " " + sourceId + " " + shellWord(terms);
+  return RUN_MORE_PREFIX + shellWord(join9(bundleDir, SEARCH_WRAPPER_FILE)) + " " + sourceId + " " + shellWord(terms);
 }
 function bytes2(s) {
   return Buffer.byteLength(s, "utf8");
@@ -7556,7 +7781,7 @@ async function runWrapperMain(argv, env) {
     let text;
     try {
       const { sourceId } = indexText(db, project, sessionId, sourceLabel(command), combined, "text");
-      const more = moreLine2(dirname4(argv[1] ?? ""), sourceId, description);
+      const more = moreLine2(dirname6(argv[1] ?? ""), sourceId, description);
       const picked = selectChunks(db, sourceId, description, OUTPUT_CAP - bytes2(head2) - bytes2(more) - 2);
       text = head2 + "\n" + picked.text + (picked.more === null ? "" : "\n" + more);
     } finally {
@@ -7582,7 +7807,7 @@ async function searchWrapperMain(argv, _env) {
     const db = await openDb(projectOf(argv, projectDir), { inCall: true });
     let text;
     try {
-      const searchPath = join7(dirname4(argv[1] ?? ""), SEARCH_WRAPPER_FILE);
+      const searchPath = join9(dirname6(argv[1] ?? ""), SEARCH_WRAPPER_FILE);
       const ordered = terms.trim() === "" ? orderedPage(db, id, offset, (end) => "More: " + SEARCH_TWIN_CALL(searchPath, sourceHandle(id), "", projectDir) + " " + end) : null;
       text = ordered ?? selectChunks(db, id, terms, OUTPUT_CAP).text;
     } finally {
@@ -7611,5 +7836,5 @@ function orderedPage(db, id, offset, moreOf) {
 }
 
 // src/entries/run.ts
-var main = basename3(process.argv[1] ?? "") === SEARCH_WRAPPER_FILE ? searchWrapperMain : runWrapperMain;
+var main = basename4(process.argv[1] ?? "") === SEARCH_WRAPPER_FILE ? searchWrapperMain : runWrapperMain;
 void main(process.argv, process.env);

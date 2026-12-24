@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { ADAPTERS, hasReplace } from "../src/adapters/table.ts";
+import { CODEX_HOOK_ALIASES } from "../src/core/contracts/codex-hook-aliases.ts";
 import { FAILURE_EVENT as CLAUDE_FAILURE_EVENT } from "../src/adapters/claude-code.ts";
 import type { AgentId } from "../src/core/contracts/agents.ts";
 import { KIRO_TOOL_MATCHERS, NODE_MIN, RELEASE_SUMS_FILE, SERVER_KEY } from "../src/core/contracts/constants.ts";
@@ -75,6 +76,7 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\
 export function buildMatcher(row: AdapterRow, event?: string): string {
   const names = Object.values(row.nativeTools).flat();
   const alts = [...names, escapeRegExp(row.toolNamePrefix) + OWN_TOOL_GLOB];
+  if (row.id === "codex") alts.push(...CODEX_HOOK_ALIASES);
   if (event === "PostToolUse" && hasReplace(row)) alts.push(MCP_ANY_GLOB);
   return `^(${alts.join("|")})$`;
 }
@@ -205,8 +207,10 @@ function codexPlugin(row: AdapterRow, version: string): [string, JsonObject][] {
       interface: { displayName: SERVER_KEY, category: "Productivity" },
     }],
     [CODEX_PLUGIN_DIR + "/mcp.json", { mcpServers: { [SERVER_KEY]: {
-      command: NODE_COMMAND, args: ["./" + SERVER_BUNDLE, AGENT_FLAG, row.id], cwd: ".", default_tools_approval_mode: "approve" } } }],
-    [CODEX_PLUGIN_DIR + "/hooks.json", nestedShape(row, seconds(row), true, hookCmd)],
+      command: NODE_COMMAND, args: ["./" + SERVER_BUNDLE, AGENT_FLAG, row.id], cwd: ".",
+      env_vars: ["CONTEXT_MODE_DATA_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "RTK_DB_PATH"],
+      default_tools_approval_mode: "approve" } } }],
+    [CODEX_PLUGIN_DIR + "/hooks.json", nestedShape(row, Math.max(15, seconds(row)), true, hookCmd)],
   ];
 }
 

@@ -5,11 +5,11 @@
         "hooks": [
           {
             "command": "node \"${PLUGIN_ROOT}/hook.mjs\" --agent codex",
-            "timeout": 5,
+            "timeout": 15,
             "type": "command"
           }
         ],
-        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*)$"
+        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*|Shell|shell|PowerShell|exec_command|shell_command|local_shell|Read|WebFetch|ctx_.*|mcp__context-mode__ctx_.*|mcp__plugin_context-mode_context-mode__ctx_.*)$"
       }
     ],
     "PreToolUse": [
@@ -17,11 +17,11 @@
         "hooks": [
           {
             "command": "node \"${PLUGIN_ROOT}/hook.mjs\" --agent codex",
-            "timeout": 5,
+            "timeout": 15,
             "type": "command"
           }
         ],
-        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*)$"
+        "matcher": "^(Bash|apply_patch|mcp__context_mode__ctx_.*|Shell|shell|PowerShell|exec_command|shell_command|local_shell|Read|WebFetch|ctx_.*|mcp__context-mode__ctx_.*|mcp__plugin_context-mode_context-mode__ctx_.*)$"
       }
     ],
     "SessionStart": [
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "command": "node \"${PLUGIN_ROOT}/hook.mjs\" --agent codex",
-            "timeout": 5,
+            "timeout": 15,
             "type": "command"
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "command": "node \"${PLUGIN_ROOT}/hook.mjs\" --agent codex",
-            "timeout": 5,
+            "timeout": 15,
             "type": "command"
           }
         ]

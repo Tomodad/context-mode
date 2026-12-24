@@ -5,7 +5,8 @@ const { readFileSync } = process.getBuiltinModule("node:fs") as typeof import("n
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { AgentId } from "../contracts/agents.ts";
 import { CLAUDE_CONFIG_DIR_ENV } from "../contracts/constants.ts";
-import { claudeDirOf, homeDirOf } from "../project/config-dir.ts";
+import { claudeDirOf, homeDirOf, codexRunDirOf } from "../project/config-dir.ts";
+import { ownBundleDir } from "../ops/bundle-dir.ts";
 import { hostText } from "../ops/host-text.ts";
 
 // Host file names, not tunable values (same rule as index/walk.ts GITIGNORE). D-M3-E2-2.
@@ -28,13 +29,19 @@ const BASH_SUBJECT: DenySubject = Object.freeze({ tool: BASH_TOOL });
 
 /** Deny-config files for an agent, project first, then user. Only claude-code documents one (D-M3-E2-1). */
 function denyFiles(projectDir: string, agent: AgentId, env: NodeJS.ProcessEnv): string[] {
-  if (agent !== "claude-code") return [];
+  if (agent !== "claude-code" && agent !== "codex") return [];
   // D-M3-F-8: the homeDirOf rule (D-M1-T3-1, D-WIN-HOME-2: USERPROFILE first on win32, HOME first on POSIX).
-  const home = homeDirOf(env);
+  const home = homeDirOf(env) ?? (agent === "codex" ? process.getBuiltinModule("node:os").homedir() : null);
   const cfg = env[CLAUDE_CONFIG_DIR_ENV];
   const userDir = cfg !== undefined && cfg !== "" ? cfg : home === null ? null : claudeDirOf(env, home);
   const project = [join(projectDir, CLAUDE_DIR, LOCAL_SETTINGS), join(projectDir, CLAUDE_DIR, SETTINGS)];
-  return userDir === null ? project : [...project, join(userDir, SETTINGS)];
+  if (userDir !== null) project.push(join(userDir, SETTINGS));
+  if (agent === "codex") {
+    const dir = codexRunDirOf(env, home ?? "", ownBundleDir());
+    if (home) project.push(join(home, ".codex", SETTINGS));
+    project.push(join(dir, SETTINGS), join(projectDir, ".codex", SETTINGS), join(projectDir, ".codex", LOCAL_SETTINGS));
+  }
+  return [...new Set(project)];
 }
 
 type FileDeny = { kind: "absent" } | { kind: "bad" } | { kind: "ok"; deny: string[]; ask: string[] };
@@ -84,6 +91,7 @@ export function readUserDeny(projectDir: string, agent: AgentId, env: NodeJS.Pro
 /** D-1465-CC-ASK-1: permissions.deny and permissions.ask in one read, same files, same order; null as readUserDeny. */
 export function readUserRules(projectDir: string, agent: AgentId, env: NodeJS.ProcessEnv = process.env): { deny: string[]; ask: string[] } | null {
   const all = readAll(projectDir, agent, env);
+  if (agent === "codex" && all.bad.length) return null;
   return all.bad.length > 0 && !all.read ? null : { deny: all.deny, ask: all.ask };
 }
 

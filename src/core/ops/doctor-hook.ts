@@ -22,6 +22,7 @@ import { getAdapter } from "../../adapters/table.ts";
 import { nodeLaunch } from "../sandbox/host-node.ts";
 import { CODEX_PLUGIN_ID, askPluginHooks, sameDir, untrustedPluginHooksDetail } from "../../setup/codex-trust.ts";
 import { codexPluginHomeOf } from "../project/config-dir.ts";
+import { cachedCodexIdentity } from "./codex-identity.ts";
 
 /** One recorded hook call (D-M5-arch-4): the native event name and the payload the host sent. */
 interface FixtureEntry { event: string; payload: unknown; }
@@ -236,7 +237,8 @@ function realDir(p: string): string {
 async function codexPluginTrust(i: HookCheckInput): Promise<DoctorRow | null> {
   const home = i.codexConfigDir;
   const plugin = codexPluginHomeOf(i.bundleDir) !== null;
-  const reply = await askPluginHooks({ ...i.env, CODEX_HOME: home }, CODEX_PLUGIN_ID, i.worktree ?? i.bundleDir);
+  const id = cachedCodexIdentity(home, i.bundleDir)?.id ?? CODEX_PLUGIN_ID;
+  const reply = await askPluginHooks({ ...i.env, CODEX_HOME: home }, id, i.worktree ?? i.bundleDir);
   if (reply.kind === "list") {
     const detail = untrustedPluginHooksDetail(reply.hooks);
     if (detail !== undefined) return row("FAIL", detail, D5_CODEX_TRUST_FIX);

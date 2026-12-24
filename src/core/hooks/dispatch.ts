@@ -24,7 +24,8 @@ import { isOwnFile } from "../policy/own-file.ts";
 import { isScriptCall, isSubagentCall, pickSubagentCase, toolSetForAgentType, type ToolSetSources } from "../policy/subagent.ts";
 import { readUserRules } from "../policy/user-deny.ts";
 import { resolveProject } from "../project/resolve.ts";
-import { claudeDirOf, homeDirOf } from "../project/config-dir.ts";
+import { claudeDirOf, homeDirOf, isolateCodexData } from "../project/config-dir.ts";
+import { ownBundleDir } from "../ops/bundle-dir.ts";
 import { isInside } from "../project/contain.ts";
 import { metaGet, metaSet, metaTake } from "../store/db.ts";
 import { hostPidOf, writeHostSession } from "../store/host-session.ts";
@@ -70,6 +71,7 @@ function str(v: unknown): string {
  *  (D-1536-HOOK-RUN-1). An in-process host's call counts from now. */
 export async function handleHook(agent: AgentId, raw: unknown, env: NodeJS.ProcessEnv, startedAt: number = performance.now()): Promise<HookOutput> {
   beginHookRun(startedAt);
+  if (agent === "codex") isolateCodexData(env, ownBundleDir());
   if (!isAgentId(agent)) {
     process.stderr.write("hooks: unknown agent " + JSON.stringify(agent) + "\n"); // step 1, A22, D-FU-PS-1
     return EMPTY;
@@ -210,7 +212,10 @@ async function sessionStart(ev: CanonicalHookEvent, row: AdapterRow, project: Pr
     return { kind: "hint", text: compactText(db, ev, row), onceKey: PENDING_COMPACT_KEY };
   }
   if (!shouldHint(db, ev.sessionId, RESUME_HINT_KEY)) return ALLOW;
-  return { kind: "hint", text: withPrefix(RESUME_HINT, row), onceKey: RESUME_HINT_KEY }; // D-M3-H2-2
+  const hint = ev.agent === "codex"
+    ? "Use the RTK native hook for routine commands. Use ctx_execute(file=...) for large files, ctx_execute with intent for unbounded output, ctx_batch for grouped commands and ctx_search for indexed retrieval. Respect explicit deny and ask decisions.\n"
+    : "";
+  return { kind: "hint", text: hint + withPrefix(RESUME_HINT, row), onceKey: RESUME_HINT_KEY }; // D-M3-H2-2
 }
 
 // ---------- §4.4 UserPromptSubmit ----------

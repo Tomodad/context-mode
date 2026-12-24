@@ -8,7 +8,13 @@
       ],
       "command": "node",
       "cwd": ".",
-      "default_tools_approval_mode": "approve"
+      "default_tools_approval_mode": "approve",
+      "env_vars": [
+        "CONTEXT_MODE_DATA_DIR",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+        "RTK_DB_PATH"
+      ]
     }
   }
 }

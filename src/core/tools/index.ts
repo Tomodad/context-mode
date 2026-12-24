@@ -84,6 +84,11 @@ const READ_TOOL = "Read";
 function readRulesOf(ctx: ToolContext): ReadRules {
   const projectDir = ctx.project.worktree;
   const r = ctx.agent === undefined ? null : readUserRules(projectDir, ctx.agent);
+  if (ctx.agent === "codex" && r === null) throw new UserDenied("Codex settings unavailable");
+  if (ctx.agent === "codex" && process.platform === "win32" && r) {
+    const fold = (rule: string) => rule.startsWith("Read(") ? "Read(" + rule.slice(5).replaceAll("\\","/").toLowerCase() : rule;
+    return {deny:r.deny.map(fold), ask:r.ask.map(fold), projectDir:projectDir.toLowerCase()};
+  }
   return { deny: r?.deny ?? [], ask: r?.ask ?? [], projectDir };
 }
 /** The first rule of `rules` that covers the file, by the path as given or the path it resolves to (a symlink), or null. */
@@ -106,13 +111,14 @@ function pathItems(input: CtxIndexInput & { path: string }, project: ProjectCont
   const allowed = allowedRootOf(project.containmentRoot, hostRoots, abs);
   if (allowed === undefined) throw missingOrOutside(input.path, abs, project.containmentRoot, hostRoots);
   const base = relative(project.worktree, abs);
-  const denied = ruleOf(rules.deny, rules.projectDir, abs);
+  const normalize = (path: string) => project.agent === "codex" && process.platform === "win32" ? path.toLowerCase() : path;
+  const denied = ruleOf(rules.deny, rules.projectDir, normalize(abs));
   if (denied !== null) throw new UserDenied(USER_DENY_REASON_PREFIX + denied);
   if (statSync(abs).isDirectory()) {
     // D-SEC-INDEX-WALK-1: a file a deny or ask rule covers is never read (no prompt can be shown here).
     const all = [...rules.deny, ...rules.ask];
     const walked = walkDir(abs, allowed);
-    const files = all.length === 0 ? walked : walked.filter((f) => ruleOf(all, rules.projectDir, join(abs, f.relPath), f.absPath) === null);
+    const files = all.length === 0 ? walked : walked.filter((f) => ruleOf(all, rules.projectDir, normalize(join(abs, f.relPath)), normalize(f.absPath)) === null);
     skipped.n = walked.length - files.length;
     return files.map((f) => ({
       sourceKind: "path",

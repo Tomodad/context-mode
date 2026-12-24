@@ -181,6 +181,8 @@ async function handler(raw: ExecuteInput, ctx: ToolContext): Promise<ToolReply> 
   const parsed = ctxExecuteSchema.safeParse(raw);
   if (!parsed.success) return fail(schemaLine(parsed.error.issues[0]));
   const input: ExecuteInput = parsed.data;
+  if (ctx.agent === "codex" && process.platform === "win32" && input.background)
+    return fail("Codex on Windows requires an owned foreground process. Set background=false.");
   // Steps 2-3.
   const cwd = ctx.project.worktree;
   const extra: Record<string, string> = { ...PLAIN_OUTPUT_ENV };
@@ -193,7 +195,9 @@ async function handler(raw: ExecuteInput, ctx: ToolContext): Promise<ToolReply> 
   // Step 4. D-1373-STAT-1: a lookup failure is a named error line, never the generic internal error.
   let runtime: string | null;
   try {
-    runtime = findRuntime(input.language);
+    // py.exe may precede an installed interpreter on PATH and exit 109 on piped stdio.
+    runtime = ctx.agent === "codex" && process.platform === "win32" && input.language === "python"
+      ? findRuntime("python.exe") ?? findRuntime(input.language) : findRuntime(input.language);
   } catch {
     runtime = null;
   }
@@ -226,7 +230,7 @@ async function handler(raw: ExecuteInput, ctx: ToolContext): Promise<ToolReply> 
       return { text: BACKGROUND_REPLY_PREFIX + pid, isError: false, sandboxBytes: 0, journal };
     }
     // Steps 8, 10, 11.
-    const r = await runProcess(argv, { cwd, env, signal: ctx.signal, timeoutMs });
+    const r = await runProcess(argv, { cwd, env, signal: ctx.signal, timeoutMs, codexJob: ctx.agent === "codex" });
     if (r.killed === "timeout") return fail(new CtxError("TIMEOUT", { ms: timeoutMs }).toLine(), journal);
     if (r.killed === "cancel") return fail(CANCELLED_LINE, journal);
     if (r.killed === "output") return fail(formatError("OUTPUT_TOO_LARGE", { bytes: COLLECT_MAX_BYTES }), journal); // #1611

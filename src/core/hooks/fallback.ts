@@ -189,6 +189,8 @@ export function failureOutput(agent: AgentId, raw: unknown, err: unknown, cwdFal
   try {
     if (!isRec(raw)) return allowOutput(agent);
     if (!isPreTool(row, firstString(raw, HOOK_FAIL_EVENT_KEYS))) return allowOutput(agent);
+    if (agent === "codex") return row.encode({event:"PreToolUse", agent, sessionId:"",cwd:cwdFallback},
+      {kind:"deny",reason:"Codex policy check failed. Inspect the hook error before retrying."});
     const name = firstString(raw, HOOK_FAIL_TOOL_KEYS);
     if (name === "" || name.includes(OWN_TOOL_PREFIX)) return allowOutput(agent);
     const kind = kindOf(row, name);

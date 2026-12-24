@@ -21,6 +21,9 @@ import { installExitGuard, requestDrain, type RequestDrain } from "../core/lifec
 import { resolveConfigDir } from "../core/project/config-dir.ts";
 import { resolveProject, resolveProjectFrom } from "../core/project/resolve.ts";
 import { ownBundleDir } from "../core/ops/bundle-dir.ts";
+import { isolateCodexData } from "../core/project/config-dir.ts";
+import { readUserRules } from "../core/policy/user-deny.ts";
+import { decide } from "../core/policy/decide.ts";
 import { bundleVersion } from "../core/ops/doctor-env.ts";
 import { unsupportedHostOf } from "../core/ops/unsupported-host.ts";
 import { retentionPlan, sweepDeadProjects } from "../core/store/cleanup.ts";
@@ -320,6 +323,7 @@ function errorReply(err: unknown): ToolReply {
 }
 
 export async function startServer(argv: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  if (resolveAgent(argv, env) === "codex") isolateCodexData(env, ownBundleDir());
   const serverId = randomUUID(); // 00 Assumption A8: process-local, generated once
   const degraded = await isDegraded();
   // §5 step 3: degraded mode serves ctx_doctor only (PRD §13).
@@ -468,7 +472,18 @@ export async function startServer(argv: string[], env: NodeJS.ProcessEnv): Promi
         reply = { text: checked.line, isError: true, sandboxBytes: 0 };
       } else {
         try {
-          reply = await tool.handler(checked.data, ctx);
+          // A direct stdio call has no trusted record of an interactive approval.
+          let blocked: string | undefined;
+          if (agent === "codex" && ["ctx_execute", "ctx_batch", "ctx_index"].includes(tool.name)) {
+            const cwd = ctx.project.worktree;
+            const policy = readUserRules(cwd, agent, env);
+            const decision = decide({ event: "PreToolUse", agent, cwd, sessionId: ctx.sessionId,
+              tool: { name: tool.name, canonicalName: tool.name, input: checked.data as Record<string, unknown> } },
+              getAdapter(agent), policy?.deny ?? null, ctx.project, policy?.ask ?? []);
+            if (decision.kind === "deny" || decision.kind === "ask") blocked = decision.reason;
+          }
+          reply = blocked === undefined ? await tool.handler(checked.data, ctx)
+            : { text: blocked, isError: true, sandboxBytes: 0 };
         } catch (err) {
           reply = errorReply(err);
         }

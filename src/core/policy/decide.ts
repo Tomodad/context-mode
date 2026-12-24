@@ -3,7 +3,7 @@
 // calls only, D-M7-RR-1), Read and shell dump. No hints (D-M7-RR-2). ADR-0008, DECISIONS-r8 (Read deny), DECISIONS-r9 E1-E5. DEVIATIONS D-M3-E4-1..10. No regex, nothing cut.
 // Never returns "replace" (PostToolUse only). Subagent case B/C is applied by hooks/dispatch.ts (D-M3-E4-1).
 // D-CI-PERF-3: node:fs through getBuiltinModule; a static ESM import of node:fs also loads fs/promises, readline and streams.
-const { statSync } = process.getBuiltinModule("node:fs") as typeof import("node:fs");
+const { statSync, realpathSync } = process.getBuiltinModule("node:fs") as typeof import("node:fs");
 import { resolve } from "node:path";
 import {
   BUILD_COMMANDS, CURL_COMMANDS, CURL_DUMP_HEADER_FLAG, CURL_SILENT_FLAGS, CURL_VERBOSE_FLAGS,
@@ -16,7 +16,7 @@ import {
 } from "../contracts/constants.ts";
 import type { AdapterRow, CanonicalHookEvent, Decision, DenyKind, SimpleCommand, ProjectContext } from "../contracts/types.ts";
 import { dumpRunsThenReplaces, hasReplace } from "../../adapters/table.ts";
-import { parseShell } from "./parse.ts";
+import { parseShell, writesFile } from "./parse.ts";
 import { psDumpFiles } from "./powershell.ts";
 import { isScriptCall, isSubagentCall } from "./subagent.ts";
 import { unwrap } from "./unwrap.ts";
@@ -75,19 +75,24 @@ export function decide(ev: CanonicalHookEvent, row: AdapterRow, userDeny: string
   // step 3: user deny, always first, for every canonical name.
   let rules: string[];
   if (userDeny === null) {
-    if (process.env[REQUIRE_SECURITY_ENV] === FLAG_ON) return deny(prefixToolNames(POLICY_UNREADABLE_LINE, row.toolNamePrefix));
+    if (ev.agent === "codex" || process.env[REQUIRE_SECURITY_ENV] === FLAG_ON) return deny(prefixToolNames(POLICY_UNREADABLE_LINE, row.toolNamePrefix));
     process.stderr.write(POLICY_UNREADABLE_WARNING + "\n");
     rules = [];
   } else rules = userDeny;
-  const hit = userDenyHit(canonical, input, ev.cwd, rules);
+  // Codex delegates routing to RTK only after checking every command segment.
+  const check = (list: string[]) => ev.agent === "codex"
+    ? codexHit(canonical, input, ev.cwd, list)
+    : userDenyHit(canonical, input, ev.cwd, list);
+  const hit = check(rules);
   if (hit !== null) return deny(USER_DENY_REASON_PREFIX + hit);
   // D-1465-CC-ASK-1: ask rules after deny, same matcher; our tools only (the host asks for its own tools).
   // D-SEC-READ-RULES-1: ctx_index(path) too.
-  if (canonical === CTX_EXECUTE || canonical === CTX_BATCH || canonical === CTX_INDEX) {
-    const askHit = userDenyHit(canonical, input, ev.cwd, userAsk);
+  if (ev.agent === "codex" || canonical === CTX_EXECUTE || canonical === CTX_BATCH || canonical === CTX_INDEX) {
+    const askHit = check(userAsk);
     if (askHit !== null) return { kind: "ask", reason: USER_ASK_REASON_PREFIX + askHit };
   }
 
+  // Native output routing is separate from policy. CTX tools already cap their own replies.
   if (canonical === WEBFETCH) return webFetch(input, row); // step 4
   if (canonical === BASH) return bash(ev, row, input, rules, root); // steps 5, 6a
   if (canonical === READ) return read(ev, row, input, root); // step 6
@@ -125,6 +130,53 @@ function readPaths(input: Record<string, unknown>): string[] {
   const one = readPath(input);
   const many = Array.isArray(input[READ_PATH_LIST_KEY]) ? (input[READ_PATH_LIST_KEY] as unknown[]).filter((p): p is string => typeof p === "string" && p !== "") : [];
   return one === undefined ? many : [one, ...many];
+}
+
+function codexHit(name: string, input: Record<string, unknown>, cwd: string, rules: string[]): string | null {
+  if (!rules.length) return null;
+  const windows = process.platform === "win32";
+  const fold = (s: string) => windows ? s.toLowerCase() : s;
+  const patterns = rules.map(rule => {
+    const i = rule.indexOf("(") + 1;
+    const body = fold(rule.slice(i));
+    return rule.slice(0,i) + (rule.startsWith("Read(") ? body.replaceAll("\\","/") : body);
+  });
+  const original = (hit: string | null) => hit === null ? null : rules[patterns.indexOf(hit)] ?? hit;
+  const paths = name === READ ? readPaths(input) : name === CTX_EXECUTE ? [str(input.file)] : name === CTX_INDEX ? [str(input.path)] : [];
+  for (const path of paths) {
+    if (!path) continue;
+    const abs = resolve(cwd,path);
+    const candidates = [abs];
+    try { candidates.push(realpathSync.native(abs)); } catch { /* a missing path still gets its lexical check */ }
+    for (const p of candidates) {
+      const hit = matchesAnyDenyPattern(fold(p), patterns, {tool: READ, projectDir: fold(cwd)});
+      if (hit !== null) return original(hit);
+    }
+  }
+  const command = str(input.command);
+  const wrappedHit = (text: string) => {
+    const parsed = parseShell(text);
+    if (!parsed.ok) return null;
+    for (const c of [...parsed.commands, ...unwrap(parsed.commands)]) {
+      if (!/^(?:.*[\\/])?rtk(?:\.exe)?$/i.test(c.argv0)) continue;
+      const args = [...c.args];
+      while (args.length && (/^(-|proxy$|bypass$|rtk(?:\.exe)?$)/i.test(args[0]))) args.shift();
+      if (args.length) {
+        const hit = matchesAnyDenyPattern(args.join(" "), patterns);
+        if (hit !== null) return hit;
+      }
+    }
+    return null;
+  };
+  if (name === BASH) return original(shellHit(fold(command ?? ""), patterns) ?? wrappedHit(fold(command ?? "")));
+  const code = str(input.code);
+  const commands = Array.isArray(input.commands) ? input.commands.map(c => typeof c === "string" ? fold(c) : c) : [];
+  for (const text of name === CTX_BATCH ? commands : name === CTX_EXECUTE && isShellLanguage(input.language) ? [code && fold(code)] : []) {
+    if (typeof text !== "string") continue;
+    const hit = wrappedHit(text);
+    if (hit !== null) return original(hit);
+  }
+  return original(userDenyHit(name,{...input, code:code && fold(code), commands},cwd,patterns));
 }
 
 function userDenyHit(canonical: string, input: Record<string, unknown>, cwd: string, rules: string[]): string | null {
@@ -269,6 +321,10 @@ function bash(ev: CanonicalHookEvent, row: AdapterRow, input: Record<string, unk
   const parsed = parseShell(cmd);
   if (!parsed.ok) return couldMatch(cmd, rules) ? deny(prefixToolNames(PARSE_ERROR_DENY_LINE, row.toolNamePrefix)) : psShellDump(ev, cmd, row, root) ?? ALLOW; // 5b, Q4
   const cmds = unwrap(parsed.commands);
+  // A single explicitly requested exact-output call keeps its semantics. This is
+  // after codexHit checked the wrapper and its payload, never a whole-chain exemption.
+  if (ev.agent === "codex" && parsed.commands.length === 1 && cmds.length === 1 &&
+      cmds[0].wrappedBy?.includes("rtk") && parsed.commands[0].argv0.toLowerCase() === "rtk") return ALLOW;
   for (const c of cmds) {
     const h = segmentHit(c, rules);
     if (h !== null) return deny(USER_DENY_REASON_PREFIX + h);
@@ -277,11 +333,49 @@ function bash(ev: CanonicalHookEvent, row: AdapterRow, input: Record<string, unk
   // On a replace row the main agent runs the command and PostToolUse replaces a large result (D-M7-RR-1).
   if (!hasReplace(row) || isSubagentCall(ev)) {
     for (const c of cmds) {
-      const kind = denyKind(c);
-      if (kind !== null) return deny(denyMessage(kind, cmd, row, str(input.description)));
+      const kind = ev.agent === "codex" ? codexOutputKind(c) : denyKind(c);
+      if (kind === "json") return deny("Large JSON output: use " + row.toolNamePrefix +
+        'ctx_execute with intent, or print only a bounded summary. No command ran.');
+      if (kind !== null) {
+        const message = denyMessage(kind, cmd, row, str(input.description));
+        if (ev.agent === "codex" && process.platform === "win32" &&
+            ["invoke-restmethod","invoke-webrequest","irm","iwr"].includes(c.argv0.toLowerCase())) {
+          return deny(message.replace('"language":"shell"', '"language":"powershell"'));
+        }
+        return deny(message);
+      }
     }
   }
   return shellDump(ev, cmds, row, root) ?? psShellDump(ev, cmd, row, root) ?? ALLOW; // 6a: file size known by stat, kept (D-M7-RR-1)
+}
+
+/** Codex: apply upstream size heuristics to calls that can actually emit a body.
+ * RTK-wrapped commands keep their selected filter. Inspect all other segments. */
+function codexOutputKind(c: SimpleCommand): DenyKind | "json" | null {
+  let name = c.argv0.toLowerCase();
+  if (name.endsWith(".exe") || name.endsWith(".cmd") || name.endsWith(".bat")) name = name.slice(0,-4);
+  if (name === "rtk" || c.endsInBoundedSink) return null;
+  if (has(CURL_COMMANDS, name)) {
+    if (c.args.includes("--version") || c.args.includes("--help")) return null;
+    return denyKind({...c,argv0:name,redirectsToFile:c.redirectsToFile || writesFile(name,c.args)});
+  }
+  if (c.redirectsToFile) return null;
+  if (["invoke-restmethod","invoke-webrequest","irm","iwr"].includes(name)) {
+    return c.args.some(a=>a.toLowerCase()==="-outfile") ? null : "http";
+  }
+  if (has(BUILD_COMMANDS,name)) {
+    if (c.args.some(a=>["-v","--version","--help","-h"].includes(a))) return null;
+    return "build";
+  }
+  // Literal examples in echo, git commit messages and search patterns are not code.
+  if (!(name.startsWith("python") || ["py","node","nodejs","deno","bun","ruby","perl","php","pwsh","powershell"].includes(name))) return null;
+  const code = c.args.join(" ").toLowerCase().replaceAll(" ","").replaceAll("\t","");
+  if (inlineHttp(c.raw)) return "http";
+  if (code.includes("print(json.dumps(json.load(") || code.includes("console.log(json.stringify(json.parse(") ||
+      ((code.includes("print(json.dumps(") || code.includes("console.log(json.stringify(")) &&
+       (["readfile","json.load(","read_text(",".read()"].some(s=>code.includes(s)) ||
+        /\brange\(\d{4,}\)/.test(code)))) return "json";
+  return null;
 }
 
 /** 5c, in the §6.1 order: curl/wget, inline HTTP, build tool. */

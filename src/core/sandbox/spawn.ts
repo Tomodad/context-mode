@@ -5,9 +5,11 @@ import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { COLLECT_MAX_BYTES, KILL_GRACE_MS, PIPE_DRAIN_MAX_MS, PIPE_EOF_GRACE_MS } from "../contracts/constants.ts";
 import { killTree } from "./kill.ts";
+import { spawnWindowsOwned, stopWindowsOwned } from "../../../hooks/windows-owned-process.mjs";
 import { findRuntime } from "./runtimes.ts";
 
 export interface RunOptions {
+  codexJob?: boolean;
   cwd: string;
   env: Record<string, string>;
   signal: AbortSignal;
@@ -45,12 +47,16 @@ function startArgv(argv: string[]): string[] | null {
 export function runProcess(argv: string[], o: RunOptions): Promise<RunResult> {
   return new Promise<RunResult>((resolve) => {
     const isWin = process.platform === "win32";
+    const owned = isWin && o.codexJob === true;
+    if (owned && o.stdin !== undefined) return resolve(NOT_STARTED);
     const start = startArgv(argv);
     if (start === null) return resolve(NOT_STARTED);
     let child: ChildProcessByStdio<Writable | null, Readable, Readable>;
     try {
       // stdout and stderr are always pipes; stdin is a pipe only when there is input to write.
-      child = spawn(start[0], start.slice(1), {
+      child = owned ? spawnWindowsOwned(start[0], start.slice(1), {
+        cwd: o.cwd, env: o.env, terminateDescendantsOnRootExit: true,
+      }) : spawn(start[0], start.slice(1), {
         cwd: o.cwd,
         env: o.env,
         // D-1577-STDIN-NULL-1 (#1577): with no input the child's stdin is the null device, as in a terminal with
@@ -81,7 +87,8 @@ export function runProcess(argv: string[], o: RunOptions): Promise<RunResult> {
     let stopTimer: ReturnType<typeof setTimeout> | undefined;
 
     const kill = (): void => {
-      if (child.pid !== undefined) killTree(child.pid);
+      if (owned) stopWindowsOwned(child);
+      else if (child.pid !== undefined) killTree(child.pid);
       // The direct child may already be gone while a survivor holds the pipes: bound the wait.
       if (stopTimer === undefined) stopTimer = setTimeout(() => finishHeld(true), KILL_GRACE_MS);
     };
@@ -128,7 +135,8 @@ export function runProcess(argv: string[], o: RunOptions): Promise<RunResult> {
         held = exited && killedBy === null && !(child.stdout.readableEnded && child.stderr.readableEnded);
         child.stdout.destroy();
         child.stderr.destroy();
-        if (child.pid !== undefined) killTree(child.pid);
+        if (owned) stopWindowsOwned(child);
+        else if (child.pid !== undefined) killTree(child.pid);
         settle(child.exitCode, child.signalCode);
       });
     };
@@ -170,7 +178,7 @@ export function runProcess(argv: string[], o: RunOptions): Promise<RunResult> {
 
     // A child that exits before reading stdin makes the write fail with EPIPE; the exit result
     // already carries the outcome, so the stdin stream error is not a second result.
-    if (child.stdin !== null) {
+    if (!owned && child.stdin !== null) {
       child.stdin.on("error", () => {});
       if (o.stdin !== undefined) child.stdin.write(o.stdin);
       child.stdin.end();

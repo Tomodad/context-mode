@@ -90,6 +90,7 @@ async function runCommand(cmd: string, shell: string | null, ctx: ToolContext, d
     cwd: ctx.project.worktree,
     env: buildChildEnv(process.env),
     signal: ctx.signal,
+    codexJob: ctx.agent === "codex",
     timeoutMs: left,
   });
   if (r.killed === "timeout") return stoppedAt(cmd, formatError("TIMEOUT", { ms: boundMs }));

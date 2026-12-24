@@ -321,6 +321,9 @@ async function main(outDir, sha, version) {
   copyFixture(outDir); // §2.2 step 5
   copySkills(outDir); // §2.2 step 6
   copyPackageDocs(outDir, version); // D-NPM-README-1, D-NPM-README-2
+  for (const name of ["windows-process-job.cs","windows-job-entry.cs","windows-job-runtime.json","windows-job-runtime.exe"]) {
+    copyFileSync(path.join(REPO_ROOT,"hooks",name),path.join(outDir,"hooks",name));
+  }
   writeHashes(outDir); // §2.2 step 8: last, so SHA256SUMS covers the full tree
   assertOutTree(outDir); // read-only check of the finished tree (ADR-0019 D1)
 }

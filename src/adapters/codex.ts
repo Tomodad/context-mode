@@ -19,10 +19,30 @@ export function decode(raw: unknown): CanonicalHookEvent {
     const p = raw as Record<string, unknown>;
     return { event: STOP_EVENT, agent: "codex", sessionId: String(p.session_id ?? ""), cwd: String(p.cwd ?? "") };
   }
-  return decodeClaudeShape(raw, "codex", TOOL_NAME_PREFIX, CODEX_SOURCES);
+  const ev = decodeClaudeShape(raw, "codex", TOOL_NAME_PREFIX, CODEX_SOURCES);
+  const tool = ev.tool;
+  if (tool) {
+    if (["Bash","Shell","shell","PowerShell","exec_command","shell_command","local_shell"].includes(tool.name)) {
+      tool.canonicalName = "Bash";
+      const cmd = (tool.name === "exec_command" ? tool.input.cmd ?? tool.input.command : tool.input.command ?? tool.input.cmd) ?? tool.input.CommandLine;
+      tool.input = { ...tool.input, command: Array.isArray(cmd) ? cmd.join(" ") : cmd };
+    }
+    if (tool.name === "Read" && !tool.input.file_path) {
+      tool.input = {...tool.input, file_path: tool.input.AbsolutePath ?? tool.input.FilePath ?? tool.input.path};
+    }
+    for (const prefix of ["mcp__context-mode__", "mcp__plugin_context-mode_context-mode__", TOOL_NAME_PREFIX]) {
+      if (tool.name.startsWith(prefix)) tool.canonicalName = tool.name.slice(prefix.length);
+    }
+  }
+  return ev;
 }
 
 export function encode(ev: CanonicalHookEvent, d: Decision, _extra?: string): HookOutput {
   if (ev.event === STOP_EVENT) return EMPTY; // D-1323-CODEX-STOP-1: Codex's Stop reply {continue, decision, ...} has no hookSpecificOutput
+  // Desktop 0.180 rejects permissionDecision=ask as a failed hook, then can run
+  // another hook's rewrite. Never let missing approval turn into consent.
+  if (d.kind === "ask") return encodeClaudeShape(ev, {
+    kind: "deny", reason: d.reason + ". Approval is required. This Codex hook cannot request approval. No command ran."
+  }, false);
   return encodeClaudeShape(ev, d, false);
 }
